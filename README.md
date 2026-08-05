@@ -1,151 +1,128 @@
-# Frontend Developer Assessment
+# Vehicle Tracking — SRE Observability Stack
 
-## Table of Contents
+## Architecture Overview
 
-- [Setup Instructions](#setup-instructions)
-  - [1. Clone the Repository](#1-clone-the-repository)
-  - [2. Install Dependencies](#2-install-dependencies)
-  - [3. Configure Environment Variables](#3-configure-environment-variables)
-  - [4. Run the Development Server](#4-run-the-development-server)
-- [WebSocket Details](#websocket-details)
-  - [WebSocket URL](#websocket-url)
-  - [Message Topics](#message-topics)
-    - [Subscribe to Vehicle](#subscribe-to-vehicle)
-    - [Unsubscribe from Vehicle](#unsubscribe-from-vehicle)
-    - [Vehicle Data](#vehicle-data)
+NestJS App (3000) ──► Prometheus (9090) ──► Grafana (3001)
+Redis (6379) │
+Node Exporter (9100) ───────┤
+cAdvisor (8080) ────────────┘
+
+App Logs ──► Promtail ──► Loki (3100) ──► Grafana (3001)
+
+Prometheus ──► Alertmanager (9093)
+
+
+## Prerequisites
+
+- Docker Desktop >= 24.x
+- Docker Compose >= 2.x
+- Git
 
 ## Setup Instructions
 
-Follow these steps to set up and run the frontend application locally.
-
-### 1. Clone the Repository
-
-### 2. Install Dependencies
-
-Ensure you are in the `client/` directory, then install the necessary packages:
+### 1. Clone the repository
 
 ```bash
-npm install
+git clone https://github.com/shivaiahcloud-stack/prod-assignment.git
+cd prod-assignment
+git checkout feature/observability-stack
 ```
 
-### 3. Configure Environment Variables
-
-Create a `.env` file in the root of the `client/` directory to specify the WebSocket server URL.
-
-```env
-# .env
-
-VITE_SOCKET_SERVER_URL=http://localhost:3000
-```
-
-- **VITE_SOCKET_SERVER_URL**: The URL where your NestJS backend WebSocket server is running.
-
-### 4. Run the Development Server
-
-Start the frontend development server using Vite:
+### 2. Start the full stack
 
 ```bash
-npm run dev
+docker compose up -d --build
 ```
 
-**Expected Output:**
+### 3. Verify all services are running
 
-```arduino
-vite v4.x.x dev server running at:
-
-  > Local:    http://localhost:5173/
-  > Network:  use --host to expose
-
-ready in x.xxx ms.
+```bash
+docker compose ps
 ```
 
-Open your browser and navigate to [http://localhost:5173/](http://localhost:5173/) to view the application.
+## Service Endpoints
 
-## WebSocket Details
+| Service | URL | Credentials |
+|---|---|---|
+| Application | http://localhost:3000 | - |
+| Health Check | http://localhost:3000/health | - |
+| Grafana | http://localhost:3001 | admin / admin123 |
+| Prometheus | http://localhost:9090 | - |
+| Alertmanager | http://localhost:9093 | - |
+| Loki | http://localhost:3100 | - |
+| cAdvisor | http://localhost:8080 | - |
+| Node Exporter | http://localhost:9100 | - |
 
-### WebSocket URL
+## Available Dashboards
 
-- **Backend Server**: `http://localhost:3000`
+Login to Grafana at http://localhost:3001
 
-### Message Topics / Types
+- **Vehicle Tracking Observability**
+  - CPU utilization
+  - Memory utilization
+  - Container CPU and memory usage
+  - Service uptime status
+  - Disk usage
+  - Active container count
+  - Live application logs
 
-Communication between the frontend and backend utilizes specific WebSocket event names. Below are the primary events used in this application:
+## How to Access Logs
 
-#### Subscribe to Vehicle
+Via Grafana Explore:
+- Datasource: Loki
+- All logs: `{job="containerlogs"}`
+- App only: `{container_name="vehicle-tracking-app"}`
+- Errors only: `{job="containerlogs"} |= "error"`
 
-- **Event Name**: `subscribeToVehicle`
-- **Purpose**: Allows the client to subscribe to updates for a specific vehicle.
-- **Payload**:
+Via CLI:
+```bash
+docker logs vehicle-tracking-app -f
+```
 
-  ```json
-  {
-    "plate": "DXB-CX-36357"
-  }
-  ```
+## Configured Alerts
 
-- **Description**: The frontend emits this event with the vehicle's plate number to start receiving real-time data for that vehicle.
+| Alert | Condition | Severity |
+|---|---|---|
+| ServiceUnavailable | Target down > 1 min | Critical |
+| HighCpuUsage | CPU > 80% for 2 mins | Warning |
+| HighMemoryUsage | Memory > 85% for 2 mins | Warning |
+| HighErrorRate | HTTP 5xx > 5% for 2 mins | Critical |
+| HighRequestLatency | p99 latency > 2s for 2 mins | Warning |
+| DiskSpaceLow | Disk < 20% for 5 mins | Warning |
+| ContainerRestarting | Container not seen > 1 min | Warning |
 
-#### Unsubscribe from Vehicle
+## Stopping the Stack
 
-- **Event Name**: `unsubscribeFromVehicle`
-- **Purpose**: Allows the client to unsubscribe from updates for a specific vehicle.
-- **Payload**:
+```bash
+docker compose down
+docker compose down -v
+```
 
-  ```json
-  {
-    "plate": "DXB-CX-36357"
-  }
-  ```
+## Assumptions and Trade-offs
 
-- **Description**: The frontend emits this event with the vehicle's plate number to stop receiving real-time data for that vehicle.
+- Redis adapter available but disabled — enable for horizontal WebSocket scaling
+- Alertmanager uses webhook receivers — replace with Slack or PagerDuty in production
+- Loki uses filesystem storage — replace with S3 in production
+- Node Exporter metrics are limited on Windows Docker Desktop
+- Promtail reads logs directly from Docker socket
 
-#### Vehicle Data
+## Improvements for Production
 
-- **Event Name**: `vehicleData`
-- **Purpose**: Sends real-time data updates about a vehicle to subscribed clients.
-- **Payload**:
+- S3 backend for Loki storage
+- Jaeger distributed tracing via OpenTelemetry
+- Slack or PagerDuty Alertmanager integration
+- Grafana OAuth or LDAP authentication
+- Prometheus recording rules for expensive queries
+- Log retention policies in Loki
 
-  ```json
-  {
-    "plate": "DXB-CX-36357",
-    "data": {
-      "lat": 25.13932,
-      "lng": 55.12843,
-      "angle": 0,
-      "speed": 0,
-      "status": "stopped",
-      "timestamp": "2024-11-11T07:45:59Z"
-    }
-  }
-  ```
+## Time Spent
 
-- **Description**: The backend emits this event every second with the latest data point for the subscribed vehicle.
-
----
-
-## Additional Information
-
-- **Prerequisites**:
-
-  - [Node.js](https://nodejs.org/) installed on your machine.
-  - Access to the NestJS backend WebSocket server.
-
-- **Scripts**:
-
-  - `npm run dev`: Starts the development server.
-  - `npm run build`: Builds the application for production.
-  - `npm run preview`: Serves the built application.
-
-- **Dependencies**:
-  - Vite: Fast frontend build tool.
-  - Other dependencies as specified in `package.json`.
-
-For any issues or contributions, please refer to the [CONTRIBUTING.md](CONTRIBUTING.md) file or open an issue in the repository.
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
-
----
-
-Feel free to customize this `README.md` further to fit the specific details and requirements of your project. If you encounter any issues or have additional questions, please refer to the [Troubleshooting](#troubleshooting) section or reach out for further assistance.
+| Task | Time |
+|---|---|
+| Architecture planning | 30 mins |
+| Dockerfile and app setup | 45 mins |
+| Monitoring stack | 90 mins |
+| Grafana dashboards | 45 mins |
+| Alerting rules | 30 mins |
+| Documentation | 30 mins |
+| Total | ~5 hours |
